@@ -63,14 +63,14 @@ def process_reco(
     # ---------------- VALIDATION ----------------
     gst_required = [
         "GSTIN of supplier", "Invoice number", "Invoice Date",
-        "Taxable Value (₹)", "Trade/Legal name", "2B Month",
+        "Taxable Value (₹)", "Trade/Legal name", "2B Month", "3B Month",
         "Integrated Tax(₹)", "Central Tax(₹)", "State/UT Tax(₹)", "Invoice Value(₹)"
     ]
     pur_required = [
         "Supplier GSTIN", "Reference Document No.",
         "Taxable Amount", "Document Date",
         "Vendor/Customer Name", "IGST(Cr)", "CGST(Cr)",
-        "SGST(Cr)", "Total"
+        "SGST(Cr)", "Total", "3B Month"
     ]
 
     validate_columns(gst, gst_required, "2B File")
@@ -85,6 +85,9 @@ def process_reco(
     # Rename GSTIN of supplier to common key for merging
     gst.rename(columns={"GSTIN of supplier": "Supplier GSTIN"}, inplace=True)
 
+    gst.rename(columns={"3B Month": "3B Month (2B)"}, inplace=True)
+    pur.rename(columns={"3B Month": "3B Month (Books)"}, inplace=True)
+
     # ---------------- AGGREGATION ----------------
     gst_agg = gst.groupby(
         ["Supplier GSTIN", "doc_norm"], as_index=False 
@@ -93,6 +96,7 @@ def process_reco(
         "Trade/Legal name": "first",
         "Invoice Date": "first",
         "2B Month": "first",
+        "3B Month (2B)": "first",
         "Integrated Tax(₹)": "sum",
         "Central Tax(₹)": "sum",
         "State/UT Tax(₹)": "sum",
@@ -108,6 +112,7 @@ def process_reco(
         "FI Document Number": "first",
         "Vendor/Customer Name": "first",
         "Document Date": "first",
+        "3B Month (Books)": "first",
         "Taxable Amount": "sum",
         "IGST(Cr)": "sum",
         "CGST(Cr)": "sum",
@@ -208,6 +213,7 @@ def process_reco(
                     "Vendor/Customer GSTIN",
                     "Vendor/Customer Name",
                     "Document Date",
+                    "3B Month (Books)",
                     "IGST(Cr)",
                     "CGST(Cr)",
                     "SGST(Cr)",
@@ -323,7 +329,7 @@ def process_reco(
             pur_cols = [
                 "Reference Document No.", "FI Document Number",
                 "Vendor/Customer Name", "Vendor/Customer GSTIN",
-                "Document Date", "IGST(Cr)", "CGST(Cr)", "SGST(Cr)",
+                "Document Date", "3B Month (Books)", "IGST(Cr)", "CGST(Cr)", "SGST(Cr)",
                 "Taxable Amount", "Total"
             ]
 
@@ -378,7 +384,7 @@ def process_reco(
             pur_cols = [
                 "Reference Document No.", "FI Document Number",
                 "Vendor/Customer Name", "Vendor/Customer GSTIN",
-                "Document Date", "IGST(Cr)", "CGST(Cr)", "SGST(Cr)",
+                "Document Date", "3B Month (Books)", "IGST(Cr)", "CGST(Cr)", "SGST(Cr)",
                 "Taxable Amount", "Total"
             ]
 
@@ -399,6 +405,11 @@ def process_reco(
     merged = compute_diffs(merged)
     merged.drop(columns=["_merge"], inplace=True, errors="ignore")
     
+    # Prefer the Books month; fall back to the 2B month when blank.
+    books_month = merged["3B Month (Books)"].replace(r"^\s*$", np.nan, regex=True)
+    gst_month = merged["3B Month (2B)"].replace(r"^\s*$", np.nan, regex=True)
+    merged["3B Month"] = books_month.combine_first(gst_month)
+
     priority_cols = [
         "Supplier GSTIN",
         "doc_norm",
@@ -408,6 +419,8 @@ def process_reco(
         "Trade/Legal name",
         "Invoice Date",
         "2B Month",
+        "3B Month (2B)",
+        "3B Month (Books)",
         "Integrated Tax(₹)",
         "Central Tax(₹)",
         "State/UT Tax(₹)",
